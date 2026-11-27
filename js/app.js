@@ -1,37 +1,133 @@
 // Обрано Vue 3 через просте підключення одним CDN-скриптом без Babel та зручну підтримку обчислюваних властивостей (computed).
 console.log('app.js підключено');
 
-const API_URL = 'https://jsonplaceholder.typicode.com/comments?postId=1';
 const MAX_NOTE_LENGTH = 200;
 
-/*
-// Функцію ручного DOM-рендерингу з практикуму 7 замінено декларативним компонентом MoodEntry у Vue 3.
-function renderMoodHistory(entries) {
-    listContainer.innerHTML = '';
+// Ключі для localStorage та параметри IndexedDB (Варіант 3)
+const STORAGE_KEY = 'moodEntries';
+const MIGRATED_KEY = 'moodEntriesMigrated';
+const DB_NAME = 'MoodTrackerDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'moodEntries';
 
-    entries.forEach(entry => {
-        const card = document.createElement('article');
-        card.classList.add('card');
+// ==================== РОБОТА З LOCALSTORAGE ====================
 
-        const title = document.createElement('h3');
-        title.textContent = entry.name;
+// Збереження масиву записів у localStorage у форматі JSON
+function saveToLocalStorage(items) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+}
 
-        const body = document.createElement('p');
-        body.classList.add('card__note');
-        body.textContent = entry.body;
+// Зчитування записів із localStorage із захистом від пошкодженого JSON
+function loadFromLocalStorage() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+    } catch (error) {
+        console.error('Пошкоджені дані в localStorage:', error);
+        return [];
+    }
+}
 
-        const email = document.createElement('small');
-        email.classList.add('card__email');
-        email.textContent = entry.email;
+// ==================== РОБОТА З INDEXEDDB ====================
 
-        card.append(title, body, email);
-        listContainer.append(card);
+// Відкриття бази даних IndexedDB та створення сховища moodEntries при першому запуску
+function openDB() {
+    return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) {
+            reject(new Error('IndexedDB не підтримується цим браузером'));
+            return;
+        }
+
+        const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+        request.onupgradeneeded = (event) => {
+            const db = event.target.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME, {
+                    keyPath: 'id',
+                    autoIncrement: true
+                });
+            }
+        };
+
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
     });
 }
-*/
+
+// Додавання нового запису настрою в IndexedDB (id генерується автоматично)
+async function addItem(item) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(item);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+// Оновлення наявного запису настрою в IndexedDB за його id
+async function updateItem(item) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(item);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+// Отримання всіх записів настрою з IndexedDB
+async function getAllItems() {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const request = tx.objectStore(STORE_NAME).getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+// Видалення запису настрою з IndexedDB за його id
+async function deleteItem(id) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+// Одноразова міграція раніше збережених даних із localStorage в IndexedDB
+async function migrateFromLocalStorage() {
+    if (localStorage.getItem(MIGRATED_KEY) === 'true') {
+        return;
+    }
+
+    const existingItems = await getAllItems();
+    const localItems = loadFromLocalStorage();
+
+    if (existingItems.length === 0 && localItems.length > 0) {
+        for (const item of localItems) {
+            await addItem({
+                date: item.date,
+                mood: Number(item.mood),
+                note: item.note || ''
+            });
+        }
+        localStorage.setItem(MIGRATED_KEY, 'true');
+    }
+}
+
+// ==================== КОМПОНЕНТ VUE 3 ====================
 
 const MoodEntry = {
     props: {
+        id: {
+            type: Number,
+            required: true
+        },
         date: {
             type: String,
             required: true
@@ -45,6 +141,7 @@ const MoodEntry = {
             default: ''
         }
     },
+    emits: ['delete'],
     computed: {
         emoji() {
             const emojis = {
@@ -61,6 +158,7 @@ const MoodEntry = {
         <article class="card">
             <h3>{{ emoji }} {{ date }} (Оцінка: {{ mood }}/5)</h3>
             <p class="card__note">{{ note }}</p>
+            <button type="button" @click="$emit('delete', id)">Видалити</button>
         </article>
     `
 };
@@ -88,23 +186,13 @@ Vue.createApp({
             this.errorMessage = '';
 
             try {
-                const response = await fetch(API_URL);
-
-                if (!response.ok) {
-                    throw new Error(`Сервер відповів кодом ${response.status}`);
-                }
-
-                const data = await response.json();
-                this.entries = data.map((item, index) => ({
-                    id: item.id,
-                    date: `2026-11-${String(20 + index).padStart(2, '0')}`,
-                    mood: ((item.id - 1) % 5) + 1,
-                    note: item.body
-                }));
+                await migrateFromLocalStorage();
+                const items = await getAllItems();
+                this.entries = items.reverse();
             } catch (error) {
                 this.entries = [];
-                this.errorMessage = 'Записи тимчасово недоступні';
-                console.error('Помилка завантаження даних:', error);
+                this.errorMessage = 'Локальна база даних IndexedDB недоступна. Перевірте налаштування браузера.';
+                console.error('Помилка роботи з IndexedDB:', error);
             } finally {
                 this.isLoading = false;
             }
@@ -118,19 +206,41 @@ Vue.createApp({
                 input.setCustomValidity('');
             }
         },
-        addEntry() {
+        async addEntry() {
+            this.errorMessage = '';
+
             const newEntry = {
-                id: Date.now(),
                 date: this.date,
                 mood: Number(this.mood),
                 note: this.note.trim()
             };
 
-            this.entries.unshift(newEntry);
+            try {
+                await addItem(newEntry);
+                const items = await getAllItems();
+                this.entries = items.reverse();
+                saveToLocalStorage(items);
 
-            this.date = '';
-            this.mood = '';
-            this.note = '';
+                this.date = '';
+                this.mood = '';
+                this.note = '';
+            } catch (error) {
+                this.errorMessage = 'Не вдалося зберегти запис у IndexedDB.';
+                console.error('Помилка збереження запису:', error);
+            }
+        },
+        async removeEntry(id) {
+            this.errorMessage = '';
+
+            try {
+                await deleteItem(id);
+                const items = await getAllItems();
+                this.entries = items.reverse();
+                saveToLocalStorage(items);
+            } catch (error) {
+                this.errorMessage = 'Не вдалося видалити запис із IndexedDB.';
+                console.error('Помилка видалення запису:', error);
+            }
         }
     },
     mounted() {

@@ -53,9 +53,11 @@
                     <mood-entry
                         v-for="entry in entries"
                         :key="entry.id"
+                        :id="entry.id"
                         :date="entry.date"
                         :mood="entry.mood"
                         :note="entry.note"
+                        @delete="removeEntry"
                     ></mood-entry>
                 </div>
             </section>
