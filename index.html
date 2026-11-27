@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Трекер настрою</title>
     <link rel="stylesheet" href="css/style.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -13,22 +14,22 @@
     </header>
 
     <div class="layout">
-        <main>
+        <main id="app">
             <section id="add-entry">
                 <h2>Відмітити настрій</h2>
-                <form id="mood-form" action="#" method="post">
+                <form id="mood-form" action="#" method="post" @submit.prevent="addEntry">
                     <div>
                         <label for="entry-date">Дата:</label>
-                        <input type="date" id="entry-date" name="date" required>
+                        <input type="date" id="entry-date" name="date" v-model="date" required>
                     </div>
                     <div>
                         <label for="mood">Оцінка настрою (від 1 до 5):</label>
-                        <input type="number" id="mood" name="mood" min="1" max="5" placeholder="1-5" required>
+                        <input type="number" id="mood" name="mood" min="1" max="5" placeholder="1-5" v-model.number="mood" @input="validateMood" required>
                     </div>
                     <div>
                         <label for="note">Замітка:</label>
-                        <textarea id="note" name="note" rows="3" maxlength="200" placeholder="Опишіть, як минув день..."></textarea>
-                        <div id="char-counter" class="char-counter">Залишилося символів: 200</div>
+                        <textarea id="note" name="note" rows="3" maxlength="200" placeholder="Опишіть, як минув день..." v-model="note"></textarea>
+                        <div id="char-counter" class="char-counter">Залишилося символів: {{ remainingChars }}</div>
                     </div>
                     <button type="submit">Зберегти</button>
                 </form>
@@ -37,16 +38,26 @@
             <section id="history">
                 <div class="history-header">
                     <h2>Історія записів</h2>
-                    <button type="button" id="reload-btn">Оновити</button>
+                    <button type="button" id="reload-btn" @click="loadData" :disabled="isLoading">Оновити</button>
                 </div>
 
                 <!-- Елементи для відображення стану завантаження та помилок -->
-                <div id="loading-indicator" class="status-message status-message--loading" hidden>
+                <div id="loading-indicator" class="status-message status-message--loading" :hidden="!isLoading">
                     Завантаження...
                 </div>
-                <div id="error-message" class="status-message status-message--error" hidden></div>
+                <div id="error-message" class="status-message status-message--error" :hidden="!errorMessage">
+                    {{ errorMessage }}
+                </div>
 
-                <div id="mood-history" class="cards"></div>
+                <div id="mood-history" class="cards">
+                    <mood-entry
+                        v-for="entry in entries"
+                        :key="entry.id"
+                        :date="entry.date"
+                        :mood="entry.mood"
+                        :note="entry.note"
+                    ></mood-entry>
+                </div>
             </section>
         </main>
 
