@@ -6,9 +6,13 @@ const MAX_NOTE_LENGTH = 200;
 // Ключі для localStorage та параметри IndexedDB (Варіант 3)
 const STORAGE_KEY = 'moodEntries';
 const MIGRATED_KEY = 'moodEntriesMigrated';
+const SEEDED_KEY = 'moodEntriesSeeded';
 const DB_NAME = 'MoodTrackerDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'moodEntries';
+
+// Адреса локального ендпоінта Node.js-сервера з демо-записами настрою
+const API_URL = '/api/mood-entries';
 
 // ==================== РОБОТА З LOCALSTORAGE ====================
 
@@ -118,6 +122,37 @@ async function migrateFromLocalStorage() {
         }
         localStorage.setItem(MIGRATED_KEY, 'true');
     }
+}
+
+// ==================== ДЕМО-ЗАПИСИ З ЛОКАЛЬНОГО СЕРВЕРА ====================
+
+// Отримання демо-записів настрою з локального сервера (fetch + async/await + response.ok)
+async function fetchDemoEntries() {
+    const response = await fetch(API_URL);
+    if (!response.ok) {
+        throw new Error(`Помилка сервера: ${response.status}`);
+    }
+    return response.json();
+}
+
+// Одноразове завантаження демо-записів в IndexedDB при першому запуску, якщо сховище порожнє
+async function seedFromServer() {
+    if (localStorage.getItem(SEEDED_KEY) === 'true') {
+        return;
+    }
+
+    const existingItems = await getAllItems();
+    if (existingItems.length === 0) {
+        const demoEntries = await fetchDemoEntries();
+        for (const entry of demoEntries) {
+            await addItem({
+                date: entry.date,
+                mood: Number(entry.mood),
+                note: entry.note || ''
+            });
+        }
+    }
+    localStorage.setItem(SEEDED_KEY, 'true');
 }
 
 // ==================== ГРАФІК НАСТРОЮ НА CANVAS ====================
@@ -400,6 +435,15 @@ const app = Vue.createApp({
 
             try {
                 await migrateFromLocalStorage();
+
+                // Помилка сервера не блокує застосунок: записи користувача все одно відображаються
+                try {
+                    await seedFromServer();
+                } catch (error) {
+                    this.errorMessage = 'Не вдалося завантажити демо-записи з локального сервера.';
+                    console.error('Помилка завантаження демо-записів:', error);
+                }
+
                 const items = await getAllItems();
                 this.entries = items.reverse();
             } catch (error) {
