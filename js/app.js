@@ -120,6 +120,160 @@ async function migrateFromLocalStorage() {
     }
 }
 
+// ==================== ГРАФІК НАСТРОЮ НА CANVAS ====================
+
+// Кількість останніх записів, що відображаються на графіку, та тривалість анімації (мс)
+const CHART_MAX_POINTS = 7;
+const CHART_DURATION = 800;
+
+// Відступи від країв полотна до області графіка
+const CHART_PADDING = { top: 20, right: 24, bottom: 40, left: 40 };
+
+// Кольори графіка (збігаються з палітрою у css/style.css)
+const CHART_COLOR_LINE = '#2b5d7a';
+const CHART_COLOR_GRID = '#d0d7de';
+const CHART_COLOR_TEXT = '#57606a';
+
+// Стан графіка: полотно, 2D-контекст та ідентифікатор поточного кадру requestAnimationFrame
+let chartCanvas = null;
+let chartCtx = null;
+let chartFrameId = null;
+
+// Отримання полотна та 2D-контексту після створення DOM
+function initChart() {
+    chartCanvas = document.querySelector('#mood-chart');
+    chartCtx = chartCanvas.getContext('2d');
+}
+
+// Підготовка даних для графіка: останні N записів з масиву entries у хронологічному порядку
+function getChartData(entries) {
+    return [...entries]
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+        .slice(-CHART_MAX_POINTS)
+        .map((entry) => ({ date: entry.date, mood: entry.mood }));
+}
+
+// Перетворення дати РРРР-ММ-ДД у короткий підпис ДД.ММ
+function formatChartDate(dateString) {
+    const [, month, day] = dateString.split('-');
+    return `${day}.${month}`;
+}
+
+// Малювання одного кадру: сітка шкали 1-5, підписи та ламана лінія до позиції progress (від 0 до 1)
+function drawChart(points, progress) {
+    const width = chartCanvas.width;
+    const height = chartCanvas.height;
+    const plotWidth = width - CHART_PADDING.left - CHART_PADDING.right;
+    const plotHeight = height - CHART_PADDING.top - CHART_PADDING.bottom;
+
+    // Очищення попереднього кадру, інакше нові фігури накладаються на старі
+    chartCtx.clearRect(0, 0, width, height);
+
+    // Горизонтальні лінії сітки та підписи значень настрою 1-5
+    chartCtx.font = '12px system-ui, sans-serif';
+    chartCtx.lineWidth = 1;
+    chartCtx.strokeStyle = CHART_COLOR_GRID;
+    chartCtx.fillStyle = CHART_COLOR_TEXT;
+    chartCtx.textAlign = 'right';
+    chartCtx.textBaseline = 'middle';
+    for (let value = 1; value <= 5; value++) {
+        const y = CHART_PADDING.top + ((5 - value) / 4) * plotHeight;
+        chartCtx.beginPath();
+        chartCtx.moveTo(CHART_PADDING.left, y);
+        chartCtx.lineTo(width - CHART_PADDING.right, y);
+        chartCtx.stroke();
+        chartCtx.fillText(String(value), CHART_PADDING.left - 10, y);
+    }
+
+    // Якщо записів немає, виводиться повідомлення замість графіка
+    if (points.length === 0) {
+        chartCtx.textAlign = 'center';
+        chartCtx.fillText('Немає записів для побудови графіка', width / 2, height / 2 + 30);
+        return;
+    }
+
+    // Координати точок за значеннями настрою (x - рівномірно за порядком, y - за оцінкою 1-5)
+    const coords = points.map((point, index) => ({
+        x: points.length === 1
+            ? CHART_PADDING.left + plotWidth / 2
+            : CHART_PADDING.left + (index / (points.length - 1)) * plotWidth,
+        y: CHART_PADDING.top + ((5 - point.mood) / 4) * plotHeight
+    }));
+
+    // Підписи дат під віссю X
+    chartCtx.textAlign = 'center';
+    chartCtx.textBaseline = 'top';
+    chartCtx.fillStyle = CHART_COLOR_TEXT;
+    points.forEach((point, index) => {
+        chartCtx.fillText(formatChartDate(point.date), coords[index].x, height - CHART_PADDING.bottom + 12);
+    });
+
+    // Скільки відрізків ламаної вже намальовано на цьому кадрі
+    const visibleLength = progress * (points.length - 1);
+    const fullSegments = Math.floor(visibleLength);
+    const partial = visibleLength - fullSegments;
+
+    // Ламана лінія по точках: повні відрізки та частково намальований останній
+    chartCtx.save();
+    chartCtx.strokeStyle = CHART_COLOR_LINE;
+    chartCtx.lineWidth = 3;
+    chartCtx.lineJoin = 'round';
+    chartCtx.lineCap = 'round';
+    chartCtx.beginPath();
+    chartCtx.moveTo(coords[0].x, coords[0].y);
+    for (let i = 1; i <= fullSegments && i < coords.length; i++) {
+        chartCtx.lineTo(coords[i].x, coords[i].y);
+    }
+    if (fullSegments < coords.length - 1) {
+        const from = coords[fullSegments];
+        const to = coords[fullSegments + 1];
+        chartCtx.lineTo(from.x + (to.x - from.x) * partial, from.y + (to.y - from.y) * partial);
+    }
+    chartCtx.stroke();
+    chartCtx.restore();
+
+    // Маркери точок, до яких лінія вже дійшла
+    chartCtx.fillStyle = CHART_COLOR_LINE;
+    coords.forEach((coord, index) => {
+        if (index <= visibleLength) {
+            chartCtx.beginPath();
+            chartCtx.arc(coord.x, coord.y, 5, 0, Math.PI * 2);
+            chartCtx.fill();
+        }
+    });
+}
+
+// Зупинка циклу анімації (використовується перед новим запуском і при знищенні застосунку)
+function stopChartAnimation() {
+    if (chartFrameId !== null) {
+        cancelAnimationFrame(chartFrameId);
+        chartFrameId = null;
+    }
+}
+
+// Цикл анімації: на кожному кадрі оновлюється стан (progress), очищується полотно й малюється графік
+function animateChart(points) {
+    stopChartAnimation();
+    let startTime = null;
+
+    function frame(timestamp) {
+        if (startTime === null) {
+            startTime = timestamp;
+        }
+        const progress = Math.min((timestamp - startTime) / CHART_DURATION, 1);
+        drawChart(points, progress);
+
+        // Цикл продовжується, доки лінія не намальована повністю, після чого зупиняється
+        if (progress < 1) {
+            chartFrameId = requestAnimationFrame(frame);
+        } else {
+            chartFrameId = null;
+        }
+    }
+
+    chartFrameId = requestAnimationFrame(frame);
+}
+
 // ==================== КОМПОНЕНТ VUE 3 ====================
 
 const MoodEntry = {
@@ -178,6 +332,13 @@ Vue.createApp({
     computed: {
         remainingChars() {
             return MAX_NOTE_LENGTH - this.note.length;
+        }
+    },
+    watch: {
+        // Графік перемальовується з анімацією щоразу, коли змінюється масив записів
+        // (завантаження, додавання або видалення запису)
+        entries(newEntries) {
+            animateChart(getChartData(newEntries));
         }
     },
     methods: {
@@ -244,6 +405,10 @@ Vue.createApp({
         }
     },
     mounted() {
+        initChart();
         this.loadData();
+    },
+    beforeUnmount() {
+        stopChartAnimation();
     }
 }).mount('#app');

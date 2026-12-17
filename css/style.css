@@ -189,6 +189,15 @@ form button:hover {
     background-color: var(--primary-hover);
 }
 
+#mood-chart {
+    display: block;
+    width: 100%;
+    height: auto;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+}
+
 .cards {
     display: grid;
     grid-template-columns: 1fr;
