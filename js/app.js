@@ -274,6 +274,17 @@ function animateChart(points) {
     chartFrameId = requestAnimationFrame(frame);
 }
 
+// ==================== СТАТИСТИКА ====================
+
+// Середнє арифметичне оцінок настрою у масиві записів (null, якщо записів немає)
+function calculateAverageMood(items) {
+    if (items.length === 0) {
+        return null;
+    }
+    const sum = items.reduce((total, item) => total + item.mood, 0);
+    return sum / items.length;
+}
+
 // ==================== КОМПОНЕНТ VUE 3 ====================
 
 const MoodEntry = {
@@ -293,6 +304,11 @@ const MoodEntry = {
         note: {
             type: String,
             default: ''
+        },
+        // Показувати посилання на сторінку деталей запису (маршрут /history/:id)
+        link: {
+            type: Boolean,
+            default: false
         }
     },
     emits: ['delete'],
@@ -312,12 +328,13 @@ const MoodEntry = {
         <article class="card">
             <h3>{{ emoji }} {{ date }} (Оцінка: {{ mood }}/5)</h3>
             <p class="card__note">{{ note }}</p>
+            <a v-if="link" class="app-link" :href="'#/history/' + id" data-link>Докладніше</a>
             <button type="button" @click="$emit('delete', id)">Видалити</button>
         </article>
     `
 };
 
-Vue.createApp({
+const app = Vue.createApp({
     components: { MoodEntry },
     data() {
         return {
@@ -326,22 +343,57 @@ Vue.createApp({
             errorMessage: '',
             date: '',
             mood: '',
-            note: ''
+            note: '',
+            // Поточний маршрут (змінюється view-функціями роутера) та період для сторінки статистики.
+            // Стан форми (date, mood, note) зберігається тут, тому не скидається при переході між маршрутами.
+            route: { name: null, params: {} },
+            periodFrom: '',
+            periodTo: ''
         };
     },
     computed: {
         remainingChars() {
             return MAX_NOTE_LENGTH - this.note.length;
+        },
+        // Запис для сторінки деталей: пошук за параметром :id серед записів зі сховища
+        currentEntry() {
+            const id = Number(this.route.params.id);
+            return this.entries.find((entry) => entry.id === id) || null;
+        },
+        // Записи, дата яких потрапляє в обраний період (порожня межа означає відсутність обмеження)
+        periodEntries() {
+            return this.entries.filter((entry) =>
+                (!this.periodFrom || entry.date >= this.periodFrom) &&
+                (!this.periodTo || entry.date <= this.periodTo)
+            );
+        },
+        averageMoodText() {
+            const average = calculateAverageMood(this.periodEntries);
+            return average === null ? '-' : average.toFixed(2);
         }
     },
     watch: {
         // Графік перемальовується з анімацією щоразу, коли змінюється масив записів
-        // (завантаження, додавання або видалення запису)
-        entries(newEntries) {
-            animateChart(getChartData(newEntries));
+        // (завантаження, додавання або видалення запису) та при переході на маршрут /stats
+        entries() {
+            this.refreshChart();
+        },
+        route() {
+            this.refreshChart();
         }
     },
     methods: {
+        // Canvas існує лише на маршруті /stats, тому контекст отримується після оновлення DOM
+        refreshChart() {
+            this.$nextTick(() => {
+                if (this.route.name !== 'stats') {
+                    stopChartAnimation();
+                    return;
+                }
+                initChart();
+                animateChart(getChartData(this.entries));
+            });
+        },
         async loadData() {
             this.isLoading = true;
             this.errorMessage = '';
@@ -398,6 +450,11 @@ Vue.createApp({
                 const items = await getAllItems();
                 this.entries = items.reverse();
                 saveToLocalStorage(items);
+
+                // Після видалення запису зі сторінки деталей повертаємося до історії
+                if (this.route.name === 'detail') {
+                    navigate('/history');
+                }
             } catch (error) {
                 this.errorMessage = 'Не вдалося видалити запис із IndexedDB.';
                 console.error('Помилка видалення запису:', error);
@@ -405,10 +462,96 @@ Vue.createApp({
         }
     },
     mounted() {
-        initChart();
         this.loadData();
     },
     beforeUnmount() {
         stopChartAnimation();
     }
 }).mount('#app');
+
+// ==================== КЛІЄНТСЬКА МАРШРУТИЗАЦІЯ (hash-based) ====================
+
+// Таблиця маршрутів: шаблон шляху -> view-функція. Сегмент з двокрапкою (:id) є параметром.
+// View-функція вказує, яку «сторінку» показати в єдиному контейнері #app; сам вміст
+// перемальовується наявними компонентами та функціями (MoodEntry, форма, графік).
+const routes = [
+    { path: '/', view: viewHome },
+    { path: '/history', view: viewHistory },
+    { path: '/history/:id', view: viewEntryDetail },
+    { path: '/stats', view: viewStats }
+];
+
+// Зіставлення шляху з таблицею маршрутів: розбиття на сегменти та вилучення параметрів
+function matchRoute(path) {
+    const pathParts = path.split('/').filter(Boolean);
+
+    for (const route of routes) {
+        const routeParts = route.path.split('/').filter(Boolean);
+        if (routeParts.length !== pathParts.length) continue;
+
+        const params = {};
+        const isMatch = routeParts.every((part, i) => {
+            if (part.startsWith(':')) {
+                params[part.slice(1)] = pathParts[i];
+                return true;
+            }
+            return part === pathParts[i];
+        });
+
+        if (isMatch) return { view: route.view, params };
+    }
+
+    return null; // маршрут не знайдено - сторінка 404
+}
+
+// View-функції маршрутів
+function viewHome(vm) {
+    vm.route = { name: 'home', params: {} };
+}
+
+function viewHistory(vm) {
+    vm.route = { name: 'history', params: {} };
+}
+
+function viewEntryDetail(vm, params) {
+    vm.route = { name: 'detail', params };
+}
+
+function viewStats(vm) {
+    vm.route = { name: 'stats', params: {} };
+}
+
+function viewNotFound(vm) {
+    vm.route = { name: 'notfound', params: {} };
+}
+
+// Визначення поточного шляху з location.hash та виклик відповідної view-функції
+function renderRoute() {
+    const path = location.hash.slice(1) || '/';
+    const match = matchRoute(path);
+
+    if (match) {
+        match.view(app, match.params);
+    } else {
+        viewNotFound(app);
+    }
+}
+
+// Навігація без перезавантаження сторінки: зміна хеша викликає подію hashchange
+function navigate(path) {
+    location.hash = path;
+}
+
+// Перехоплення кліків по внутрішніх посиланнях з атрибутом data-link
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[data-link]');
+    if (!link) return;
+    event.preventDefault();
+    navigate(link.getAttribute('href').slice(1));
+});
+
+// Кнопки «назад»/«вперед» браузера та ручна зміна адреси перемальовують вміст
+window.addEventListener('hashchange', renderRoute);
+
+// Початковий рендер маршруту після монтування застосунку
+renderRoute();

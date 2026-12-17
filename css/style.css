@@ -189,6 +189,49 @@ form button:hover {
     background-color: var(--primary-hover);
 }
 
+nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+.nav__link {
+    padding: 8px 16px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background-color: var(--bg-surface);
+    color: var(--text-main);
+    text-decoration: none;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+
+.nav__link:hover {
+    background-color: var(--bg-page);
+    border-color: var(--text-muted);
+}
+
+.app-link {
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.card .app-link {
+    display: inline-block;
+    margin-right: 12px;
+    font-size: 0.9375rem;
+}
+
+#period-form {
+    margin-bottom: 16px;
+}
+
+.stats-result {
+    margin-bottom: 28px;
+}
+
 #mood-chart {
     display: block;
     width: 100%;

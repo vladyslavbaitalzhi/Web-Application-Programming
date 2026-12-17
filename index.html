@@ -15,7 +15,23 @@
 
     <div class="layout">
         <main id="app">
-            <section id="add-entry">
+            <!-- Навігація SPA: посилання з атрибутом data-link перехоплює клієнтський роутер -->
+            <nav id="main-nav">
+                <a class="nav__link" href="#/" data-link>Новий запис</a>
+                <a class="nav__link" href="#/history" data-link>Історія</a>
+                <a class="nav__link" href="#/stats" data-link>Статистика</a>
+            </nav>
+
+            <!-- Елементи для відображення стану завантаження та помилок -->
+            <div id="loading-indicator" class="status-message status-message--loading" :hidden="!isLoading">
+                Завантаження...
+            </div>
+            <div id="error-message" class="status-message status-message--error" :hidden="!errorMessage">
+                {{ errorMessage }}
+            </div>
+
+            <section id="add-entry" v-if="route.name === 'home'">
+                <!-- Маршрут "/": форма швидкого додавання запису настрою -->
                 <h2>Відмітити настрій</h2>
                 <form id="mood-form" action="#" method="post" @submit.prevent="addEntry">
                     <div>
@@ -35,26 +51,11 @@
                 </form>
             </section>
 
-            <!-- Canvas з фіксованими width/height: лінійний графік динаміки настрою -->
-            <section id="mood-chart-section">
-                <h2>Динаміка настрою</h2>
-                <canvas id="mood-chart" width="560" height="260">
-                    Ваш браузер не підтримує елемент canvas.
-                </canvas>
-            </section>
-
-            <section id="history">
+            <section id="history" v-else-if="route.name === 'history'">
+                <!-- Маршрут "/history": повна історія записів зі сховища moodEntries -->
                 <div class="history-header">
                     <h2>Історія записів</h2>
                     <button type="button" id="reload-btn" @click="loadData" :disabled="isLoading">Оновити</button>
-                </div>
-
-                <!-- Елементи для відображення стану завантаження та помилок -->
-                <div id="loading-indicator" class="status-message status-message--loading" :hidden="!isLoading">
-                    Завантаження...
-                </div>
-                <div id="error-message" class="status-message status-message--error" :hidden="!errorMessage">
-                    {{ errorMessage }}
                 </div>
 
                 <div id="mood-history" class="cards">
@@ -65,9 +66,59 @@
                         :date="entry.date"
                         :mood="entry.mood"
                         :note="entry.note"
+                        link
                         @delete="removeEntry"
                     ></mood-entry>
                 </div>
+            </section>
+
+            <section id="entry-detail" v-else-if="route.name === 'detail'">
+                <!-- Маршрут "/history/:id": деталі одного запису за його id -->
+                <h2>Деталі запису</h2>
+                <mood-entry
+                    v-if="currentEntry"
+                    :id="currentEntry.id"
+                    :date="currentEntry.date"
+                    :mood="currentEntry.mood"
+                    :note="currentEntry.note"
+                    @delete="removeEntry"
+                ></mood-entry>
+                <p v-else-if="!isLoading">Запис не знайдено.</p>
+                <p><a class="app-link" href="#/history" data-link>&larr; До історії</a></p>
+            </section>
+
+            <section id="stats" v-else-if="route.name === 'stats'">
+                <!-- Маршрут "/stats": середнє значення настрою за період -->
+                <h2>Статистика настрою</h2>
+                <form id="period-form" action="#" @submit.prevent>
+                    <div>
+                        <label for="period-from">Період від:</label>
+                        <input type="date" id="period-from" v-model="periodFrom">
+                    </div>
+                    <div>
+                        <label for="period-to">Період до:</label>
+                        <input type="date" id="period-to" v-model="periodTo">
+                    </div>
+                </form>
+                <div class="aside-block stats-result">
+                    <p id="avg-mood-period">Середній настрій за період: {{ averageMoodText }}</p>
+                    <p>Кількість записів за період: {{ periodEntries.length }}</p>
+                </div>
+
+                <!-- Canvas з фіксованими width/height: лінійний графік динаміки настрою -->
+                <section id="mood-chart-section">
+                    <h2>Динаміка настрою</h2>
+                    <canvas id="mood-chart" width="560" height="260">
+                        Ваш браузер не підтримує елемент canvas.
+                    </canvas>
+                </section>
+            </section>
+
+            <section id="not-found" v-else-if="route.name === 'notfound'">
+                <!-- Невідомий маршрут: сторінка «Не знайдено» з посиланням на головну -->
+                <h2>Сторінку не знайдено</h2>
+                <p>Такого маршруту не існує.</p>
+                <p><a class="app-link" href="#/" data-link>На головну</a></p>
             </section>
         </main>
 
