@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Демонстрація XSS через innerHTML: до і після</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #24292f; }
+        textarea { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+        button { padding: 8px 16px; font: inherit; margin: 8px 0 16px; cursor: pointer; }
+        .box { border: 1px solid #d0d7de; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+        .box h2 { font-size: 1rem; margin: 0 0 8px; }
+        .bad { border-left: 5px solid #8e3e47; }
+        .good { border-left: 5px solid #236b56; }
+        .card { background: #f5f7f9; border-radius: 6px; padding: 8px 12px; min-height: 2.5em; }
+        .card h3 { margin: 0 0 4px; font-size: 1rem; }
+        .card p { margin: 0; }
+        #alert-log { font-weight: 600; }
+    </style>
+</head>
+<body>
+    <h1>Демонстрація XSS: до і після</h1>
+    <p>Окрема сторінка для демонстрації. Застосунок «Трекер настрою» цей код не використовує: у ньому замітка виводиться через інтерполяцію Vue, яка екранує HTML.</p>
+
+    <label for="note">Замітка (тестовий рядок):</label>
+    <textarea id="note" rows="2">&lt;img src=x onerror="alert('XSS')"&gt;</textarea>
+    <button id="render-btn" type="button">Показати картки</button>
+    <p id="alert-log">Виклики alert: 0</p>
+
+    <div class="box bad">
+        <h2>ДО: небезпечно — innerHTML без екранування</h2>
+        <div class="card" id="card-before"></div>
+    </div>
+    <div class="box good">
+        <h2>ПІСЛЯ (спосіб 1): document.createElement + textContent</h2>
+        <div class="card" id="card-textcontent"></div>
+    </div>
+    <div class="box good">
+        <h2>ПІСЛЯ (спосіб 2): функція escapeHtml + innerHTML</h2>
+        <div class="card" id="card-escape"></div>
+    </div>
+
+    <script>
+        // Лічильник викликів alert (після підрахунку alert виконується як зазвичай)
+        let alertCount = 0;
+        const originalAlert = window.alert;
+        window.alert = function (message) {
+            alertCount++;
+            document.querySelector('#alert-log').textContent = `Виклики alert: ${alertCount} (останнє повідомлення: ${message})`;
+            originalAlert.call(window, message);
+        };
+
+        // Екранування спеціальних символів HTML
+        function escapeHtml(str) {
+            const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+            return String(str).replace(/[&<>"']/g, (ch) => map[ch]);
+        }
+
+        const date = '2026-12-17';
+
+        function renderCards() {
+            const note = document.querySelector('#note').value;
+
+            // ДО: НЕБЕЗПЕЧНО - дані користувача потрапляють в innerHTML як розмітка
+            document.querySelector('#card-before').innerHTML = `<h3>${date}</h3><p>${note}</p>`;
+
+            // ПІСЛЯ, спосіб 1: textContent завжди трактує рядок як текст
+            const container = document.querySelector('#card-textcontent');
+            container.textContent = '';
+            const heading = document.createElement('h3');
+            heading.textContent = date;
+            const paragraph = document.createElement('p');
+            paragraph.textContent = note;
+            container.append(heading, paragraph);
+
+            // ПІСЛЯ, спосіб 2: екранування перед підстановкою в рядок розмітки
+            document.querySelector('#card-escape').innerHTML = `<h3>${date}</h3><p>${escapeHtml(note)}</p>`;
+        }
+
+        document.querySelector('#render-btn').addEventListener('click', renderCards);
+    </script>
+</body>
+</html>

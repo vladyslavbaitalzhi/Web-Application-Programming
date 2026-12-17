@@ -359,6 +359,8 @@ const MoodEntry = {
             return emojis[this.mood] || '😐';
         }
     },
+    // Безпека (практична робота 15): дані користувача, API та сховища (date, note) виводяться
+    // через інтерполяцію {{ }}, яка екранує HTML (аналог textContent). innerHTML та v-html не використовуються.
     template: `
         <article class="card">
             <h3>{{ emoji }} {{ date }} (Оцінка: {{ mood }}/5)</h3>
