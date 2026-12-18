@@ -264,6 +264,42 @@ nav {
     text-transform: capitalize;
 }
 
+.card .card-edit {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+}
+
+.card-edit h3 {
+    text-transform: none;
+}
+
+.card-edit button {
+    margin-right: 8px;
+}
+
+.card > button + button {
+    margin-left: 8px;
+}
+
+.card-edit__cancel {
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-surface);
+    color: var(--text-main);
+}
+
+form .card-edit__cancel:hover {
+    background-color: var(--bg-page);
+}
+
+.field-error {
+    margin-top: 4px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--mood-anxious);
+}
+
 .card__note {
     margin: 0 0 10px 0;
     font-size: 0.9375rem;

@@ -377,9 +377,87 @@ const MoodEntry = {
         link: {
             type: Boolean,
             default: false
+        },
+        // Функція батьківського застосунку, що зберігає зміни запису (повертає true при успіху)
+        saveHandler: {
+            type: Function,
+            default: null
         }
     },
     emits: ['delete'],
+    data() {
+        return {
+            editing: false,
+            editMood: '',
+            editNote: '',
+            moodError: '',
+            noteError: '',
+            isSaving: false
+        };
+    },
+    methods: {
+        // Перехід у режим редагування: поля форми заповнюються поточними значеннями запису
+        startEdit() {
+            this.editMood = this.mood;
+            this.editNote = this.note;
+            this.moodError = '';
+            this.noteError = '';
+            this.editing = true;
+        },
+        cancelEdit() {
+            this.editing = false;
+        },
+        // Тексти помилок валідації (порожній рядок означає, що значення коректне)
+        getMoodMessage(value) {
+            if (value === '' || value === null) {
+                return 'Вкажіть оцінку настрою';
+            }
+            if (!Number.isInteger(Number(value)) || Number(value) < 1 || Number(value) > 5) {
+                return 'Оцінка настрою має бути цілим числом від 1 до 5';
+            }
+            return '';
+        },
+        getNoteMessage(text) {
+            if (text.trim().length > MAX_NOTE_LENGTH) {
+                return `Замітка не може бути довшою за ${MAX_NOTE_LENGTH} символів`;
+            }
+            return '';
+        },
+        // Валідація через setCustomValidity: повідомлення показується браузером і текстом під полем
+        validateMood(event) {
+            this.moodError = this.getMoodMessage(this.editMood);
+            event.target.setCustomValidity(this.moodError);
+        },
+        validateNote(event) {
+            this.noteError = this.getNoteMessage(this.editNote);
+            event.target.setCustomValidity(this.noteError);
+        },
+        async submitEdit() {
+            const moodInput = this.$refs.moodInput;
+            const noteInput = this.$refs.noteInput;
+
+            this.moodError = this.getMoodMessage(this.editMood);
+            this.noteError = this.getNoteMessage(this.editNote);
+            moodInput.setCustomValidity(this.moodError);
+            noteInput.setCustomValidity(this.noteError);
+            if (this.moodError || this.noteError) {
+                (this.moodError ? moodInput : noteInput).reportValidity();
+                return;
+            }
+
+            // Помилки IndexedDB обробляє батьківський застосунок: при невдачі форма залишається відкритою
+            this.isSaving = true;
+            const saved = await this.saveHandler({
+                id: this.id,
+                mood: Number(this.editMood),
+                note: this.editNote.trim()
+            });
+            this.isSaving = false;
+            if (saved) {
+                this.editing = false;
+            }
+        }
+    },
     computed: {
         emoji() {
             const emojis = {
@@ -396,10 +474,28 @@ const MoodEntry = {
     // через інтерполяцію {{ }}, яка екранує HTML (аналог textContent). innerHTML та v-html не використовуються.
     template: `
         <article class="card">
-            <h3>{{ emoji }} {{ date }} (Оцінка: {{ mood }}/5)</h3>
-            <p class="card__note">{{ note }}</p>
-            <a v-if="link" class="app-link" :href="'#/history/' + id" data-link>Докладніше</a>
-            <button type="button" @click="$emit('delete', id)">Видалити</button>
+            <template v-if="!editing">
+                <h3>{{ emoji }} {{ date }} (Оцінка: {{ mood }}/5)</h3>
+                <p class="card__note">{{ note }}</p>
+                <a v-if="link" class="app-link" :href="'#/history/' + id" data-link>Докладніше</a>
+                <button type="button" @click="startEdit">Редагувати</button>
+                <button type="button" @click="$emit('delete', id)">Видалити</button>
+            </template>
+            <form v-else class="card-edit" action="#" @submit.prevent="submitEdit">
+                <h3>Редагування запису {{ date }}</h3>
+                <div>
+                    <label :for="'edit-mood-' + id">Оцінка настрою (від 1 до 5):</label>
+                    <input type="number" :id="'edit-mood-' + id" ref="moodInput" min="1" max="5" step="1" v-model.number="editMood" @input="validateMood" required>
+                    <div class="field-error" :hidden="!moodError">{{ moodError }}</div>
+                </div>
+                <div>
+                    <label :for="'edit-note-' + id">Замітка:</label>
+                    <textarea :id="'edit-note-' + id" ref="noteInput" rows="3" v-model="editNote" @input="validateNote"></textarea>
+                    <div class="field-error" :hidden="!noteError">{{ noteError }}</div>
+                </div>
+                <button type="submit" :disabled="isSaving">Зберегти</button>
+                <button type="button" class="card-edit__cancel" @click="cancelEdit">Скасувати</button>
+            </form>
         </article>
     `
 };
@@ -526,6 +622,23 @@ const app = Vue.createApp({
             } catch (error) {
                 this.errorMessage = 'Не вдалося зберегти запис у IndexedDB.';
                 console.error('Помилка збереження запису:', error);
+            }
+        },
+        // Збереження змін запису (настрій і замітка) в IndexedDB; повертає true при успіху
+        async updateEntry({ id, mood, note }) {
+            this.errorMessage = '';
+
+            const entry = this.entries.find((item) => item.id === id);
+            try {
+                await updateItem({ id, date: entry.date, mood, note });
+                const items = await getAllItems();
+                this.entries = items.reverse();
+                saveToLocalStorage(items);
+                return true;
+            } catch (error) {
+                this.errorMessage = 'Не вдалося зберегти зміни запису в IndexedDB.';
+                console.error('Помилка оновлення запису:', error);
+                return false;
             }
         },
         async removeEntry(id) {

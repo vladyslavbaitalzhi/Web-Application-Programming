@@ -68,6 +68,7 @@
                         :mood="entry.mood"
                         :note="entry.note"
                         link
+                        :save-handler="updateEntry"
                         @delete="removeEntry"
                     ></mood-entry>
                 </div>
@@ -82,6 +83,7 @@
                     :date="currentEntry.date"
                     :mood="currentEntry.mood"
                     :note="currentEntry.note"
+                    :save-handler="updateEntry"
                     @delete="removeEntry"
                 ></mood-entry>
                 <p v-else-if="!isLoading">Запис не знайдено.</p>
