@@ -476,7 +476,7 @@ const MoodEntry = {
         <article class="card">
             <template v-if="!editing">
                 <h3>{{ emoji }} {{ date }} (Оцінка: {{ mood }}/5)</h3>
-                <p class="card__note" v-html="note"></p>
+                <p class="card__note">{{ note }}</p>
                 <a v-if="link" class="app-link" :href="'#/history/' + id" data-link>Докладніше</a>
                 <button type="button" @click="startEdit">Редагувати</button>
                 <button type="button" @click="$emit('delete', id)">Видалити</button>
