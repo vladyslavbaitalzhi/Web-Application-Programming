@@ -311,6 +311,15 @@ function animateChart(points) {
 
 // ==================== СТАТИСТИКА ====================
 
+// Назви настроїв за оцінками (збігаються зі шкалою настрою в index.html)
+const MOOD_NAMES = {
+    1: 'Тривожний',
+    2: 'Сумний',
+    3: 'Спокійний',
+    4: 'Радісний',
+    5: 'Чудовий'
+};
+
 // Середнє арифметичне оцінок настрою у масиві записів (null, якщо записів немає)
 function calculateAverageMood(items) {
     if (items.length === 0) {
@@ -318,6 +327,30 @@ function calculateAverageMood(items) {
     }
     const sum = items.reduce((total, item) => total + item.mood, 0);
     return sum / items.length;
+}
+
+// Середнє значення у вигляді тексту для відображення («-», якщо записів немає)
+function formatAverageMood(items) {
+    const average = calculateAverageMood(items);
+    return average === null ? '-' : average.toFixed(2);
+}
+
+// Найчастіша оцінка настрою (мода); за однакової кількості обирається вища оцінка; null, якщо записів немає
+function findMostFrequentMood(items) {
+    if (items.length === 0) {
+        return null;
+    }
+    const counts = {};
+    for (const item of items) {
+        counts[item.mood] = (counts[item.mood] || 0) + 1;
+    }
+    let bestMood = null;
+    for (const mood of Object.keys(counts).map(Number)) {
+        if (bestMood === null || counts[mood] > counts[bestMood] || (counts[mood] === counts[bestMood] && mood > bestMood)) {
+            bestMood = mood;
+        }
+    }
+    return bestMood;
 }
 
 // ==================== КОМПОНЕНТ VUE 3 ====================
@@ -405,8 +438,15 @@ const app = Vue.createApp({
             );
         },
         averageMoodText() {
-            const average = calculateAverageMood(this.periodEntries);
-            return average === null ? '-' : average.toFixed(2);
+            return formatAverageMood(this.periodEntries);
+        },
+        // Блок «Підсумок»: значення обчислюються з усіх записів і оновлюються при додаванні та видаленні
+        overallAverageText() {
+            return formatAverageMood(this.entries);
+        },
+        mostFrequentMoodText() {
+            const mood = findMostFrequentMood(this.entries);
+            return mood === null ? '-' : MOOD_NAMES[mood];
         }
     },
     watch: {
